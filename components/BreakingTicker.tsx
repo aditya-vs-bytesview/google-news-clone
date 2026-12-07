@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-type Headline = { id: string; title: string; link: string };
+type Headline = { id: string; title: string; url: string };
 
 export default function BreakingTicker({ country }: { country: string }) {
   const [headlines, setHeadlines] = useState<Headline[]>([]);
@@ -61,7 +61,7 @@ export default function BreakingTicker({ country }: { country: string }) {
           {loop.map((h, i) => (
             <a
               key={`${h.id}-${i}`}
-              href={h.link}
+              href={h.url}
               target="_blank"
               rel="noreferrer"
               className="ticker-item"

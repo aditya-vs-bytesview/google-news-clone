@@ -11,9 +11,9 @@ export async function GET(request: Request) {
   const result = await fetchNews({ category: 'top', country });
 
   const headlines = result.articles
-    .filter((a) => a.title)
+    .filter((a) => a.title && a.url)
     .slice(0, 12)
-    .map((a) => ({ id: a.article_id, title: a.title as string, link: a.link }));
+    .map((a) => ({ id: a.id, title: a.title as string, url: a.url as string }));
 
   return NextResponse.json({ headlines, error: result.error ?? null });
 }

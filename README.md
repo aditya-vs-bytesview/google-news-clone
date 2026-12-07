@@ -10,7 +10,7 @@ A full-stack, server-rendered **Google News** style reader built with **Next.js 
 
 ## Features
 
-- **Live latest headlines** via NewsData.io `/latest`, rendered with React Server Components (SSR).
+- **Live latest headlines** via the NewsData.io v2 `/2/news` endpoint, rendered with React Server Components (SSR).
 - **Keyword search** — a search bar that routes to the dynamic `/search/[q]` page.
 - **Category pill filters** — Top, World, Business, Technology, Science, Health, Sports, Entertainment, Politics, Environment — each a dynamic `/category/[slug]` route.
 - **Country dropdown** using NewsData.io country codes (us, gb, in, ca, au, de, fr, jp, sg, ae…).
@@ -61,17 +61,20 @@ npm run start
 | `/search/[q]` | Keyword search results |
 | `/api/breaking` | JSON endpoint polled by the ticker every 60s |
 
-All NewsData.io calls live in `lib/newsdata.ts` (server-only). Responses are cached for 60 seconds with Next.js `revalidate`, and pagination uses the `nextPage` token returned by the API ("More headlines →").
+All NewsData.io calls live in `lib/newsdata.ts` (server-only) and target the **v2** API (`https://newsdata.io/api/2/news`). Responses are cached for 60 seconds with Next.js `revalidate`, and pagination passes the `next_page` cursor returned by the API back as `page` ("More headlines →").
+
+Articles are read in the v2 nested shape: `url`, `meta_description`, `published_at` (RFC 3339, e.g. `2026-10-22T06:15:00Z`), `source.name` and `media.image_url`. Every nested field is guarded because any of them can be `null`.
 
 ## Free-tier friendly (important)
 
-This project is designed to run on the **free NewsData.io plan**. It only uses free endpoints and parameters: `/latest` with `q`, `category`, `country`, `language` and `page`.
+This project is designed to run on the **free NewsData.io plan**. It only uses free endpoints and parameters: `/2/news` with `q`, `category`, `country`, `language` and `page`.
 
 The following NewsData.io features require a **paid plan** and are deliberately **not** part of the core flow:
 
-- `sentiment` analysis
-- AI fields: `ai_tag`, `ai_region`, `ai_org`, `ai_summary`
-- the historical `/archive` endpoint and long date ranges
+- `sentiment` / `sentiment_score` filters and the `ai.sentiment` response field
+- AI fields: `ai.tag`, `ai.region`, `ai.organization`, `ai.summary`
+- full article `content`
+- historical searches and long date ranges (`from_date` / `to_date`)
 - advanced full-text query operators
 
 If the API ever responds with `403`/`422` ("upgrade your plan"), `401` (invalid key) or `429` (rate limited), the app detects it, shows a friendly notice, and keeps working. Empty result sets are handled too.
@@ -91,7 +94,7 @@ components/
   BreakingTicker.tsx      # 60s polling ticker (client)
   NewsFeed.tsx            # server feed + cards + skeleton
 lib/
-  newsdata.ts             # NewsData.io client (server-only)
+  newsdata.ts             # NewsData.io v2 client (server-only)
   constants.ts            # categories + country codes
 ```
 

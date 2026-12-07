@@ -1,18 +1,60 @@
 // Server-only NewsData.io client. Never import this into a 'use client' file.
-// Docs: https://newsdata.io/documentation
+// Docs: https://newsdata.io/documentation (API v2)
 
-const BASE_URL = 'https://newsdata.io/api/1';
+const BASE_URL = 'https://newsdata.io/api/2';
 
-export type Article = {
-  article_id: string;
-  title: string | null;
-  link: string;
-  description: string | null;
-  pubDate: string | null;
+export type SentimentLabel = 'positive' | 'neutral' | 'negative';
+
+// ai.sentiment is usually { label, score }, but some plans return a plain string or null.
+export type ArticleSentiment =
+  | {
+      label: SentimentLabel | null;
+      score: { positive: number; neutral: number; negative: number } | null;
+    }
+  | string
+  | null;
+
+// AI enrichment is plan-specific: every field may be null or missing on a free key.
+// tag / region / organization can be an array, a comma-separated string, or null.
+export type ArticleAI = {
+  summary?: string | null;
+  sentiment?: ArticleSentiment;
+  tag?: string[] | string | null;
+  region?: string[] | string | null;
+  organization?: string[] | string | null;
+};
+
+export type ArticleSource = {
+  name: string | null;
+  url: string | null;
+  icon_url: string | null;
+  priority: number | null;
+};
+
+export type ArticleMedia = {
   image_url: string | null;
-  source_id: string | null;
-  category?: string[];
-  country?: string[];
+  video_url: string | null;
+};
+
+// A NewsData.io v2 article: the flat v1 fields now live in nested source{} / media{} / ai{}.
+export type Article = {
+  id: string;
+  title: string | null;
+  meta_description: string | null;
+  content?: string | null; // paid (full-content plans); null otherwise
+  url: string | null;
+  published_at: string | null; // RFC 3339, e.g. 2026-10-22T06:15:00Z
+  fetched_at?: string | null;
+  datatype?: string;
+  language?: string | null;
+  country?: string[] | null;
+  category?: string[] | null;
+  keyword?: string[] | null;
+  creator?: string[] | null;
+  duplicate?: boolean;
+  media?: ArticleMedia | null;
+  source?: ArticleSource | null;
+  ai?: ArticleAI | null;
 };
 
 export type FetchParams = {
@@ -25,8 +67,8 @@ export type FetchParams = {
 
 export type NewsResult = {
   articles: Article[];
-  nextPage: string | null;
-  totalResults: number;
+  next_page: string | null;
+  total_results: number;
   error?: string;
 };
 
@@ -55,14 +97,14 @@ export async function fetchNews(params: FetchParams = {}): Promise<NewsResult> {
   if (!apiKey) {
     return {
       articles: [],
-      nextPage: null,
-      totalResults: 0,
+      next_page: null,
+      total_results: 0,
       error:
         'NEWSDATA_API_KEY is not set. Copy .env.example to .env.local and add a free key from https://newsdata.io.',
     };
   }
 
-  const url = new URL(`${BASE_URL}/latest`);
+  const url = new URL(`${BASE_URL}/news`);
   url.searchParams.set('apikey', apiKey);
   url.searchParams.set('language', params.language ?? 'en');
   if (params.q) url.searchParams.set('q', params.q);
@@ -74,28 +116,32 @@ export async function fetchNews(params: FetchParams = {}): Promise<NewsResult> {
     const res = await fetch(url.toString(), { next: { revalidate: 60 } });
 
     if (!res.ok) {
-      return { articles: [], nextPage: null, totalResults: 0, error: explainError(res.status) };
+      return { articles: [], next_page: null, total_results: 0, error: explainError(res.status) };
     }
 
     const data = await res.json();
 
     if (data?.status !== 'success') {
+      // v2 error shape: { status: "error", results: { message, code } }
       const message =
-        (data && data.results && (data.results.message || data.message)) ||
-        'NewsData.io returned an error response.';
-      return { articles: [], nextPage: null, totalResults: 0, error: String(message) };
+        data?.results?.message || data?.message || 'NewsData.io returned an error response.';
+      return { articles: [], next_page: null, total_results: 0, error: String(message) };
     }
 
+    const articles: Article[] = Array.isArray(data.results)
+      ? data.results.filter((a: unknown): a is Article => !!a && typeof a === 'object')
+      : [];
+
     return {
-      articles: Array.isArray(data.results) ? (data.results as Article[]) : [],
-      nextPage: data.nextPage ?? null,
-      totalResults: typeof data.totalResults === 'number' ? data.totalResults : 0,
+      articles,
+      next_page: typeof data.next_page === 'string' && data.next_page ? data.next_page : null,
+      total_results: typeof data.total_results === 'number' ? data.total_results : 0,
     };
   } catch {
     return {
       articles: [],
-      nextPage: null,
-      totalResults: 0,
+      next_page: null,
+      total_results: 0,
       error: 'Network error reaching NewsData.io. Check your connection and try again.',
     };
   }
@@ -103,11 +149,11 @@ export async function fetchNews(params: FetchParams = {}): Promise<NewsResult> {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// published_at is RFC 3339 (e.g. 2026-10-22T06:15:00Z) or null.
 // Deterministic (UTC) formatting to avoid server/client hydration drift.
-export function formatDate(input: string | null): string {
+export function formatDate(input: string | null | undefined): string {
   if (!input) return '';
-  const normalized = input.includes('T') ? input : input.replace(' ', 'T') + 'Z';
-  const d = new Date(normalized);
+  const d = new Date(input);
   if (isNaN(d.getTime())) return input;
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
